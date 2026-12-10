@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FortiManager API Showcase</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">FMG</span>
+      <div>
+        <div class="brand-title">FortiManager API Showcase</div>
+        <div class="brand-sub" id="fmg-info">Connecting…</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <label class="adom-picker">ADOM
+        <select id="adom-select"></select>
+      </label>
+      <div id="badges" class="badges"></div>
+      <button class="btn ghost" id="toggle-console" title="Show the JSON-RPC calls behind each action">API console <span id="call-count" class="pill">0</span></button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="inventory" class="active">Inventory</button>
+    <button data-tab="firmware">Firmware</button>
+    <button data-tab="packages">Policy Packages</button>
+    <button data-tab="scripts">CLI Scripts</button>
+    <button data-tab="tasks">Tasks</button>
+    <button data-tab="explorer">API Explorer</button>
+    <button data-tab="setup">Setup</button>
+  </nav>
+
+  <div id="readonly-banner" class="banner hidden">
+    Read-only mode: changes are disabled. To enable write actions, untick <strong>Read-only mode</strong> on the <a href="#setup">Setup</a> page.
+  </div>
+
+  <div class="layout">
+    <main id="main">
+      <!-- Inventory -->
+      <section id="tab-inventory" class="tab active">
+        <div class="section-head">
+          <div>
+            <h2>Device inventory</h2>
+            <p class="muted">From <code>get /dvmdb/adom/{adom}/device</code>, including connection, config-sync status and firmware.</p>
+          </div>
+          <button class="btn" data-action="reload-devices">Reload</button>
+        </div>
+        <div class="cards" id="inv-cards"></div>
+        <div class="table-wrap"><table id="inv-table"></table></div>
+      </section>
+
+      <!-- Firmware -->
+      <section id="tab-firmware" class="tab">
+        <div class="section-head">
+          <div>
+            <h2>Firmware status</h2>
+            <p class="muted">Versions are built from <code>os_ver</code>, <code>mr</code>, <code>patch</code> and <code>build</code>. Upgrades use <code>exec /um/image/upgrade/ext</code>.</p>
+          </div>
+          <button class="btn" data-action="reload-firmware">Reload</button>
+        </div>
+        <div id="fw-platforms" class="cards"></div>
+        <div class="table-wrap"><table id="fw-table"></table></div>
+        <div class="panel write-only">
+          <h3>Upgrade selected devices</h3>
+          <div class="form-row">
+            <label>Target image <input id="fw-image" placeholder="7.4-b2795" ></label>
+            <label>Schedule (optional) <input id="fw-schedule" placeholder="2026-12-20 02:00"></label>
+            <label class="check"><input type="checkbox" id="fw-preview" checked> Preview only (<code>f_preview</code>)</label>
+            <button class="btn primary write" data-action="fw-upgrade">Run upgrade</button>
+          </div>
+          <p class="muted small">Image format is the version with build number, e.g. <code>7.4-b2795</code>. Leave preview on to check the upgrade path without changing devices.</p>
+        </div>
+      </section>
+
+      <!-- Policy packages -->
+      <section id="tab-packages" class="tab">
+        <div class="section-head">
+          <div>
+            <h2>Policy packages</h2>
+            <p class="muted">Packages from <code>/pm/pkg/adom/{adom}</code>, policies from <code>/pm/config/adom/{adom}/pkg/{pkg}/firewall/policy</code>. Changes are wrapped in workspace lock → commit → unlock when workspace mode is on.</p>
+          </div>
+          <div class="btn-group">
+            <button class="btn" data-action="reload-packages">Reload</button>
+            <button class="btn primary write" data-action="new-package">New package</button>
+          </div>
+        </div>
+        <div class="split">
+          <div class="pkg-list" id="pkg-list"></div>
+          <div class="pkg-detail" id="pkg-detail">
+            <div class="empty">Select a policy package.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Scripts -->
+      <section id="tab-scripts" class="tab">
+        <div class="section-head">
+          <div>
+            <h2>CLI scripts</h2>
+            <p class="muted">Scripts are objects at <code>/pm/config/adom/{adom}/obj/fmg/script</code> (FortiManager 8.0). Run with <code>exec /dvmdb/adom/{adom}/script/execute</code>, read output from the script log.</p>
+          </div>
+          <div class="btn-group">
+            <button class="btn" data-action="reload-scripts">Reload</button>
+            <button class="btn primary write" data-action="new-script">New script</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="script-table"></table></div>
+        <div id="script-output"></div>
+      </section>
+
+      <!-- Tasks -->
+      <section id="tab-tasks" class="tab">
+        <div class="section-head">
+          <div>
+            <h2>Task monitor</h2>
+            <p class="muted">Long-running actions return a task ID. Progress comes from <code>get /task/task/{id}</code>, per-device results from <code>/task/task/{id}/line</code>.</p>
+          </div>
+          <div class="btn-group">
+            <label class="check"><input type="checkbox" id="tasks-auto" checked> Auto-refresh</label>
+            <button class="btn" data-action="reload-tasks">Reload</button>
+          </div>
+        </div>
+        <div class="split wide-left">
+          <div class="table-wrap"><table id="task-table"></table></div>
+          <div id="task-detail" class="task-detail"><div class="empty">Select a task to see per-device lines.</div></div>
+        </div>
+      </section>
+
+      <!-- Explorer -->
+      <section id="tab-explorer" class="tab">
+        <div class="section-head">
+          <div>
+            <h2>API explorer</h2>
+            <p class="muted">Send any JSON-RPC request through the backend. The backend adds the session or token. Only <code>get</code> is allowed in read-only mode.</p>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="form-row">
+            <label>Example
+              <select id="ex-preset"></select>
+            </label>
+            <label>Method
+              <select id="ex-method">
+                <option>get</option><option>exec</option><option>add</option><option>set</option>
+                <option>update</option><option>delete</option><option>move</option><option>clone</option>
+              </select>
+            </label>
+            <label class="grow">URL <input id="ex-url" value="/sys/status"></label>
+          </div>
+          <label class="block">Extra params (JSON object: <code>data</code>, <code>fields</code>, <code>filter</code>, <code>range</code>, <code>sortings</code>, <code>option</code>…)
+            <textarea id="ex-params" rows="6" spellcheck="false">{}</textarea>
+          </label>
+          <div class="btn-group"><button class="btn primary" data-action="ex-send">Send request</button></div>
+        </div>
+        <pre id="ex-result" class="code"></pre>
+      </section>
+
+      <!-- Setup -->
+      <section id="tab-setup" class="tab">
+        <div class="section-head">
+          <div>
+            <h2>Connect to a FortiManager</h2>
+            <p class="muted">Enter your FortiManager details, test them, and save. Settings are stored in the project's <code>.env</code> file and applied right away, without restarting the app.</p>
+          </div>
+        </div>
+
+        <div id="setup-status"></div>
+
+        <div class="panel">
+          <h3>Connection settings</h3>
+          <form id="setup-form" autocomplete="off">
+            <div class="setup-grid">
+              <label class="span2">FortiManager IP address or hostname
+                <input name="host" placeholder="192.168.1.50" spellcheck="false"></label>
+              <label>HTTPS port
+                <input name="port" type="number" min="1" max="65535" value="443"></label>
+
+              <fieldset class="span3 auth-choice">
+                <legend>Login method</legend>
+                <label class="check"><input type="radio" name="auth" value="session" checked> Username and password</label>
+                <label class="check"><input type="radio" name="auth" value="token"> API key (REST API admin)</label>
+              </fieldset>
+
+              <label class="auth-session">Username
+                <input name="username" spellcheck="false" autocomplete="off"></label>
+              <label class="auth-session span2">Password
+                <input name="password" type="password" autocomplete="new-password"></label>
+              <label class="auth-token span3 hidden">API key
+                <input name="api_key" type="password" autocomplete="new-password" spellcheck="false"></label>
+
+              <label>Default ADOM
+                <input name="adom" value="root" spellcheck="false"></label>
+              <div class="span2 setup-options">
+                <label class="check"><input type="checkbox" name="verify_ssl"> Verify TLS certificate <span class="muted small">(leave off for self-signed lab certificates)</span></label>
+                <label class="check"><input type="checkbox" name="read_only" checked> Read-only mode <span class="muted small">(blocks every change; turn off to demo write actions)</span></label>
+                <label class="check"><input type="checkbox" name="mock"> Use the built-in mock FortiManager instead</label>
+              </div>
+            </div>
+            <div class="btn-group" style="margin-top:14px">
+              <button type="button" class="btn" data-action="setup-test">Test connection</button>
+              <button type="button" class="btn primary" data-action="setup-save">Save and connect</button>
+              <span class="muted small" id="setup-env-note"></span>
+            </div>
+          </form>
+          <div id="setup-result"></div>
+        </div>
+
+        <div class="panel">
+          <h3>Before you start: the API user on FortiManager</h3>
+          <ul class="checklist">
+            <li><strong>JSON API Access</strong> set to <em>Read-Write</em> (or <em>Read</em> for inventory only) under <em>System Settings → Administrators</em>.</li>
+            <li>An <strong>admin profile</strong> with Device Manager and Policy &amp; Objects rights (plus script and install rights if you will use them).</li>
+            <li><strong>Trusted Hosts</strong> include the IP of the computer running this app.</li>
+            <li>The user is assigned to the <strong>ADOM(s)</strong> you want to show.</li>
+            <li><strong>HTTPS</strong> administrative access is enabled on the FortiManager interface you connect to.</li>
+          </ul>
+        </div>
+
+        <div class="panel">
+          <h3>Troubleshooting</h3>
+          <p class="muted small">"Test connection" shows FortiManager's exact reply. The API console (top right) has the full request and response.</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>What you see</th><th>Likely cause</th></tr></thead>
+            <tbody>
+              <tr><td>"Could not reach FortiManager" or a timeout</td><td>Wrong IP or port, a firewall in between, or HTTPS admin access not enabled on that interface</td></tr>
+              <tr><td>Certificate verify failed</td><td>"Verify TLS certificate" is on but FortiManager uses a self-signed certificate</td></tr>
+              <tr><td><code>-22</code> / "Login fail"</td><td>Wrong password, or this computer's IP isn't in the user's Trusted Hosts</td></tr>
+              <tr><td><code>-11</code> / "No permission"</td><td>JSON API Access is set to None, or the admin profile lacks rights</td></tr>
+              <tr><td>Login works but no devices</td><td>The user isn't assigned to that ADOM, or "Default ADOM" names the wrong one</td></tr>
+              <tr><td>Changes are blocked (403)</td><td>Read-only mode is on: untick it above and save</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+
+        <details class="panel">
+          <summary><strong>Advanced: test from Terminal or edit <code>.env</code> by hand</strong></summary>
+          <p class="muted small" style="margin-top:10px">Check the login outside the app. <code>"code": 0</code> in the reply means it works.</p>
+          <div class="code-wrap"><button class="btn small ghost copy-btn" data-action="copy-code">Copy</button>
+<pre class="code" id="setup-curl-session"></pre></div>
+          <div class="code-wrap"><button class="btn small ghost copy-btn" data-action="copy-code">Copy</button>
+<pre class="code" id="setup-curl-token"></pre></div>
+          <p class="muted small">The form writes these keys to <code id="setup-env-path">.env</code>: <code>FMG_HOST</code>, <code>FMG_USERNAME</code>, <code>FMG_PASSWORD</code>, <code>FMG_API_KEY</code>, <code>FMG_VERIFY_SSL</code>, <code>FMG_ADOM</code>, <code>READ_ONLY</code>, <code>FMG_MOCK</code>. If you edit the file by hand, restart the app.</p>
+        </details>
+      </section>
+    </main>
+
+    <aside id="console" class="console hidden">
+      <div class="console-head">
+        <strong>JSON-RPC calls</strong>
+        <div class="btn-group">
+          <button class="btn small ghost" data-action="clear-console">Clear</button>
+          <button class="btn small ghost" data-action="close-console">✕</button>
+        </div>
+      </div>
+      <p class="muted small">Each action shows the exact request sent to <code>/jsonrpc</code> and the response. Secrets are masked.</p>
+      <div id="console-list"></div>
+    </aside>
+  </div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <dialog id="modal">
+    <form method="dialog" id="modal-form">
+      <h3 id="modal-title"></h3>
+      <div id="modal-body"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="ok" id="modal-ok">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
