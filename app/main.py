@@ -327,6 +327,11 @@ async def firmware_upgrade(body: UpgradeBody, request: Request, adom: str | None
 
 
 # Policy packages ----------------------------------------------------------
+@app.get("/api/packages/stats")
+async def package_stats(request: Request, adom: str | None = AdomQ, c: FMGClient = Depends(fmg)):
+    return await respond(svc.package_stats(c, adom_of(request, adom)))
+
+
 @app.get("/api/packages")
 async def packages(request: Request, adom: str | None = AdomQ, c: FMGClient = Depends(fmg)):
     return await respond(svc.list_packages(c, adom_of(request, adom)))

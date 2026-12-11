@@ -239,8 +239,70 @@ def _policy_url(adom: str, pkg: str, policyid: int | str | None = None) -> str:
     return f"{url}/{policyid}" if policyid is not None else url
 
 
+# Some FortiManager builds return these enums as numbers even with verbose=1.
+_POLICY_ENUMS = {
+    "action": {0: "deny", 1: "accept", 2: "ipsec"},
+    "status": {0: "disable", 1: "enable"},
+    "nat": {0: "disable", 1: "enable"},
+}
+
+
+def normalize_policy(policy: dict) -> dict:
+    out = dict(policy)
+    for field, mapping in _POLICY_ENUMS.items():
+        value = out.get(field)
+        if isinstance(value, int) and not isinstance(value, bool):
+            out[field] = mapping.get(value, value)
+    return out
+
+
 async def list_policies(c: FMGClient, adom: str, pkg: str) -> list[dict]:
-    return as_list(await c.get(_policy_url(adom, pkg), fields=POLICY_FIELDS))
+    return [normalize_policy(p) for p in as_list(await c.get(_policy_url(adom, pkg), fields=POLICY_FIELDS))]
+
+
+def _count_from(data: Any) -> int:
+    """option=count returns a number; accept the shapes different builds use."""
+    if isinstance(data, bool):
+        return int(data)
+    if isinstance(data, int):
+        return data
+    if isinstance(data, str) and data.isdigit():
+        return int(data)
+    if isinstance(data, dict):
+        for key in ("count", "total", "num"):
+            if key in data:
+                return _count_from(data[key])
+    if isinstance(data, list):
+        if len(data) == 1 and not isinstance(data[0], dict):
+            return _count_from(data[0])
+        return len(data)
+    return 0
+
+
+async def count_policies(c: FMGClient, adom: str, pkg: str) -> int:
+    return _count_from(await c.get(_policy_url(adom, pkg), option="count"))
+
+
+async def package_stats(c: FMGClient, adom: str) -> dict:
+    """Total packages, policies per package and total policies in the ADOM."""
+    packages = await list_packages(c, adom)
+    counts = await asyncio.gather(*(count_policies(c, adom, p["path"]) for p in packages), return_exceptions=True)
+    rows = []
+    for pkg, count in zip(packages, counts, strict=True):
+        failed = isinstance(count, Exception)
+        rows.append({
+            "path": pkg["path"],
+            "name": pkg["name"],
+            "folder": pkg["folder"],
+            "devices": len(pkg["scope"]),
+            "policies": None if failed else count,
+            "error": str(count) if failed else None,
+        })
+    return {
+        "total_packages": len(rows),
+        "total_policies": sum(r["policies"] or 0 for r in rows),
+        "packages": rows,
+    }
 
 
 async def add_policy(c: FMGClient, adom: str, pkg: str, policy: dict, ws: bool) -> Any:

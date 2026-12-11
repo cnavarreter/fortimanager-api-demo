@@ -224,3 +224,17 @@ dialog form { padding: 18px 20px; }
 #setup-result .setup-error { margin-top: 12px; margin-bottom: 0; }
 details.panel summary { cursor: pointer; }
 @media (max-width: 800px) { .setup-grid { grid-template-columns: 1fr; } .setup-grid .span2 { grid-column: auto; } }
+
+/* Policy package summary */
+.pkg-stats { display: grid; grid-template-columns: 200px 200px 1fr; gap: 12px; margin-bottom: 16px; align-items: stretch; }
+.pkg-stats .card { margin: 0; }
+.pkg-stats .value { font-size: 28px; }
+.pkg-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; max-height: 150px; overflow-y: auto; }
+.pkg-bar { display: grid; grid-template-columns: minmax(120px, 220px) 1fr 44px; gap: 10px; align-items: center; font-size: 12px; cursor: pointer; }
+.pkg-bar:hover .pkg-bar-name { color: var(--accent); }
+.pkg-bar.selected .pkg-bar-name { font-weight: 600; color: var(--accent); }
+.pkg-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkg-bar-track { height: 8px; background: #eef0f4; border-radius: 999px; overflow: hidden; }
+.pkg-bar-track span { display: block; height: 100%; background: var(--info); border-radius: 999px; }
+.pkg-bar-count { text-align: right; font-family: var(--mono); }
+@media (max-width: 1100px) { .pkg-stats { grid-template-columns: 1fr 1fr; } .pkg-stats .pkg-per { grid-column: 1 / -1; } }

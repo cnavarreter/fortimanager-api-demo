@@ -162,3 +162,19 @@ def test_task_id_extraction():
     assert svc.task_id_from({"taskid": [7]}) == 7
     assert svc.task_id_from([{"task": "9"}]) == 9
     assert svc.task_id_from(None) is None
+
+
+def test_package_stats_counts_policies(client):
+    stats = run(svc.package_stats(client, ADOM))
+    by_path = {p["path"]: p["policies"] for p in stats["packages"]}
+    assert by_path == {"HQ-Policy": 3, "Branches/Branch-Standard": 2, "DC-Policy": 1}
+    assert stats["total_packages"] == 3 and stats["total_policies"] == 6
+
+
+def test_count_shapes_and_numeric_enum_normalization():
+    assert svc._count_from(6) == 6
+    assert svc._count_from({"count": 4}) == 4
+    assert svc._count_from([{"policyid": 1}, {"policyid": 2}]) == 2
+    pol = svc.normalize_policy({"action": 1, "status": 0, "nat": 1, "name": "x"})
+    assert (pol["action"], pol["status"], pol["nat"]) == ("accept", "disable", "enable")
+    assert svc.normalize_policy({"action": "deny"})["action"] == "deny"

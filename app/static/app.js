@@ -309,8 +309,39 @@ async function loadPackages() {
   state.packages = data;
   state.loaded.packages = true;
   renderPackageList();
+  loadPackageStats();
   if (state.selectedPkg && data.some((p) => p.path === state.selectedPkg)) selectPackage(state.selectedPkg, false);
   else $('#pkg-detail').innerHTML = '<div class="empty">Select a policy package.</div>';
+}
+
+async function loadPackageStats(quiet = false) {
+  try {
+    state.pkgStats = await api('GET', withAdom('/api/packages/stats'), null, { quiet });
+  } catch (err) {
+    state.pkgStats = null;
+    $('#pkg-stats').innerHTML = `<div class="setup-error" style="margin-bottom:16px">Could not load package statistics: ${esc(err.message)}</div>`;
+    return;
+  }
+  renderPackageStats();
+}
+
+function renderPackageStats() {
+  const st = state.pkgStats;
+  if (!st) return;
+  const max = Math.max(1, ...st.packages.map((p) => p.policies || 0));
+  const bars = st.packages.map((p) => `
+    <div class="pkg-bar ${p.path === state.selectedPkg ? 'selected' : ''}" data-action="select-pkg" data-path="${esc(p.path)}" title="${esc(p.path)}">
+      <span class="pkg-bar-name">${p.folder ? `<span class="muted">${esc(p.folder)}/</span>` : ''}${esc(p.name)}</span>
+      <span class="pkg-bar-track"><span style="width:${p.policies == null ? 0 : Math.round((p.policies / max) * 100)}%"></span></span>
+      <span class="pkg-bar-count">${p.policies == null ? '<span class="status s-err" title="' + esc(p.error) + '">err</span>' : p.policies}</span>
+    </div>`).join('') || '<span class="muted small">No packages</span>';
+  const avg = st.total_packages ? (st.total_policies / st.total_packages).toFixed(1) : '0';
+  $('#pkg-stats').innerHTML = `
+    <div class="pkg-stats">
+      <div class="card"><div class="label">Policy packages</div><div class="value">${st.total_packages}</div><div class="sub">in ADOM ${esc(state.adom)}</div></div>
+      <div class="card"><div class="label">Total policies</div><div class="value">${st.total_policies}</div><div class="sub">avg ${avg} per package</div></div>
+      <div class="card pkg-per"><div class="label">Policies per package</div><div class="pkg-bars">${bars}</div></div>
+    </div>`;
 }
 
 function pkgSummaryStatus(pkg) {
@@ -334,6 +365,7 @@ async function selectPackage(path, reload = true) {
   state.selectedPkg = path;
   state.preview = null;
   renderPackageList();
+  renderPackageStats();
   if (reload || !state.policies.length) {
     const data = await guard(() => api('GET', withAdom('/api/policies', { pkg: path })));
     if (!data) return;
@@ -444,6 +476,7 @@ async function addPolicyModal() {
 async function refreshPackage() {
   const pkgs = await guard(() => api('GET', withAdom('/api/packages')));
   if (pkgs) state.packages = pkgs;
+  loadPackageStats();
   await selectPackage(state.selectedPkg);
 }
 
